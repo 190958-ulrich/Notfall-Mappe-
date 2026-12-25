@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#b3141c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>body{margin:0}[hidden]{display:none!important}</style>
+<title>Notfallmappe</title>
+<style>
+/* Layout: eine Spalte, drei Reiter, große Schrift für Stresssituationen */
+:root{--bg:#f4f6f7;--card:#fff;--fg:#14202a;--mut:#53626e;--line:#d3dbe0;--red:#b3141c;--on:#fff;--warn:#fff1cc}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10161b;--card:#1a232a;--fg:#eef3f6;--mut:#a3b1bc;--line:#33414c;--red:#ff6b6f;--on:#1a0405;--warn:#43350c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10161b;--card:#1a232a;--fg:#eef3f6;--mut:#a3b1bc;--line:#33414c;--red:#ff6b6f;--on:#1a0405;--warn:#43350c;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:17px/1.45 system-ui,sans-serif}
+main{max-width:40rem;margin:auto;padding-block:16px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{margin:0;font-size:1.7rem;color:var(--red)}h2{font-size:1.1rem;margin:0 0 8px}
+p{margin:6px 0}.mut{color:var(--mut);font-size:.9rem}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:14px 0}
+button,.btn,select,input,textarea{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;box-sizing:border-box}
+button,.btn{cursor:pointer;font-weight:700;text-align:center}
+nav button[aria-selected="true"],.primary{background:var(--red);border-color:var(--red);color:var(--on)}
+input,textarea,select{width:100%;font-weight:400}textarea{min-height:4.5rem}
+label{display:block;font-weight:700;margin:12px 0 4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px;overflow-wrap:anywhere;white-space:pre-line}
+.form{white-space:normal}.alert{border:2px solid var(--red)}.warn{background:var(--warn)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.row>*{flex:1 1 9rem;min-width:0}
+.btn input{position:absolute;width:1px;height:1px;opacity:0}.btn:focus-within{outline:3px solid var(--red)}
+.doc{display:flex;gap:10px;align-items:center;margin-top:8px;white-space:normal}.doc span{flex:1;min-width:0}
+dialog{width:min(96vw,44rem);max-height:92vh;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px}
+#view canvas,#view img{width:100%;display:block;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>✚ Notfallmappe</h1>
+<p class="mut">Notruf: <b>112</b> · <span id="off">Offline wird vorbereitet …</span></p>
+<p id="status" class="card warn" role="status" hidden></p>
+<nav role="tablist">
+<button data-tab="now" aria-selected="true">Notfall</button>
+<button data-tab="data" aria-selected="false">Meine Daten</button>
+<button data-tab="docs" aria-selected="false">Dokumente</button>
+</nav>
+<section id="now"></section>
+<section id="data" hidden><form id="form" class="card form"></form></section>
+<section id="docs" hidden>
+<div class="card form">
+<h2>Foto oder PDF hinzufügen</h2>
+<label for="cat">Kategorie</label><select id="cat"></select>
+<label for="note">Bezeichnung (z. B. Hüfte links, 2023)</label><input id="note">
+<div class="row">
+<label class="btn primary" style="margin:0">📷 Foto aufnehmen<input type="file" id="cam" accept="image/*" capture="environment"></label>
+<label class="btn" style="margin:0">📎 Datei wählen<input type="file" id="file" accept="image/*,application/pdf" multiple></label>
+</div>
+</div>
+<div id="list"></div>
+</section>
+<div class="card form"><h2>Sicherung</h2>
+<p class="mut">Die Sicherungsdatei ist unverschlüsselt und enthält deine Gesundheitsdaten. Bewahre sie sicher auf.</p>
+<div class="row"><button id="exp">Sicherung speichern</button>
+<label class="btn" style="margin:0">Sicherung laden<input type="file" id="imp" accept=".json,application/json"></label></div></div>
+<p class="mut">Alles wird nur auf diesem Gerät gespeichert. Der Browser kann die Daten löschen, also behalte die Originale. Diese App zeigt Rettungskräften nichts bei gesperrtem Handy: Trage das Wichtigste auch in den Notfallpass des Handys ein.</p>
+</main>
+<dialog id="view"></dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const FIELDS=[["name","Name"],["geb","Geburtsdatum"],["blut","Blutgruppe (nur laut Ausweis)"],["all","Allergien und Unverträglichkeiten",1],["med","Medikamente und Dosierung",1],["blutv","Blutverdünner (Name, Zielwert)"],["klappe","Herzklappe (Art, Position, Datum, Klinik)",1],["huefte","Hüftprothese (Seite, Datum, Klinik)",1],["knie","Knieprothese (Seite, Datum, Klinik)",1],["impl","Weitere Implantate (Schrittmacher, Defi, Stent …)",1],["mrt","MRT-Hinweise laut Implantatpass"],["diag","Erkrankungen und Operationen",1],["kontakt","Notfallkontakte (Name, Telefon)",1],["arzt","Hausarzt und Fachärzte",1],["kasse","Krankenkasse"],["verf","Patientenverfügung / Vorsorgevollmacht (wo, bei wem)",1],["organ","Organspende"]];
+const CATS=["Herzklappenausweis","Hüftprothese","Knieprothese","Schrittmacher / Implantat","Medikationsplan","Blutverdünner-Ausweis","Allergiepass","Blutgruppenausweis","Endokarditis-Prophylaxe","Arztbrief / Befund","Impfpass","Patientenverfügung / Vollmacht","Sonstiges"];
+const ALERT=["all","blutv","med","klappe","huefte","knie","impl","mrt"];
+let db=null,data={},docs=[];
+
+function say(t){$("status").textContent=t;$("status").hidden=!t}
+function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+function open(){return new Promise((ok,no)=>{const r=indexedDB.open("notfallmappe",1);
+ r.onupgradeneeded=()=>{r.result.createObjectStore("data");r.result.createObjectStore("docs",{keyPath:"id"})};
+ r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
+function run(store,mode,fn){return new Promise((ok,no)=>{const t=db.transaction(store,mode),r=fn(t.objectStore(store));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)})}
+
+function renderNow(){
+ const s=$("now");s.textContent="";
+ const filled=FIELDS.filter(f=>data[f[0]]);
+ if(!filled.length&&!docs.length){s.append(el("div","Noch nichts eingetragen.\nTippe auf „Meine Daten“, um deine Notfalldaten zu erfassen, und auf „Dokumente“ für Fotos von Implantatpass und Befunden.","card"));return}
+ filled.forEach(([k,l])=>{const c=el("div","","card"+(ALERT.includes(k)?" alert":""));c.append(el("h2",l),el("div",data[k]));s.append(c)});
+ if(docs.length){s.append(el("h2","Dokumente"));docs.forEach(d=>s.append(row(d,false)))}
+}
+function row(d,canDelete){
+ const c=el("div","","card doc"),t=el("span");t.append(el("b",d.cat),el("div",d.note,"mut"));
+ const o=el("button","Ansehen");o.onclick=()=>show(d);c.append(t,o);
+ if(canDelete){const x=el("button","Löschen");x.onclick=async()=>{
+   if(!x.dataset.sure){x.dataset.sure=1;x.textContent="Wirklich?";return}
+   try{if(db)await run("docs","readwrite",s=>s.delete(d.id));docs=docs.filter(y=>y!==d);render()}catch(e){say("Löschen fehlgeschlagen.")}};
+  c.append(x)}
+ return c
+}
+function render(){renderNow();const l=$("list");l.textContent="";docs.forEach(d=>l.append(row(d,true)))}
+
+async function show(d){
+ const v=$("view");v.textContent="";
+ const close=el("button","Schließen","primary");close.onclick=()=>v.close();
+ v.append(close,el("p",d.cat+(d.note?" · "+d.note:"")));v.showModal();
+ if(d.type!=="application/pdf"){const i=el("img");i.alt=d.cat;i.src=URL.createObjectURL(new Blob([d.buf],{type:d.type}));i.onload=()=>URL.revokeObjectURL(i.src);v.append(i);return}
+ try{const pdf=await pdfjsLib.getDocument({data:new Uint8Array(d.buf.slice(0))}).promise;
+  for(let n=1;n<=pdf.numPages&&v.open;n++){const p=await pdf.getPage(n),vp=p.getViewport({scale:1.6}),c=el("canvas");c.width=vp.width;c.height=vp.height;v.append(c);await p.render({canvasContext:c.getContext("2d"),viewport:vp}).promise}
+ }catch(e){v.append(el("p","Diese PDF kann nicht angezeigt werden."))}
+}
+async function shrink(file){
+ try{const bmp=await createImageBitmap(file),f=Math.min(1,2200/Math.max(bmp.width,bmp.height)),c=el("canvas");
+  c.width=bmp.width*f;c.height=bmp.height*f;c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);
+  return await new Promise(ok=>c.toBlob(b=>ok(b||file),"image/jpeg",.85))}catch(e){return file}
+}
+async function add(input){
+ let failed=0;
+ for(const f of [...input.files]){
+  try{const pdf=f.type==="application/pdf",blob=pdf?f:await shrink(f);
+   const d={id:Date.now()+"-"+Math.random().toString(36).slice(2),cat:$("cat").value,note:$("note").value.trim(),type:pdf?f.type:(blob.type||f.type),buf:await blob.arrayBuffer()};
+   if(db)await run("docs","readwrite",s=>s.put(d));docs.push(d)}catch(e){failed++}
+ }
+ input.value="";$("note").value="";render();
+ say(failed?"Nicht gespeichert: "+failed+" Datei(en). Vielleicht ist der Speicher voll.":(db?"":"Speichern ist hier nicht möglich. Die Einträge gehen beim Schließen verloren."))
+}
+
+CATS.forEach(c=>$("cat").append(el("option",c)));
+FIELDS.forEach(([k,l,big])=>{const lb=el("label",l),i=el(big?"textarea":"input");i.id=lb.htmlFor="f-"+k;i.name=k;$("form").append(lb,i)});
+const save=el("button","Speichern","primary"),done=el("p","","mut"),line=el("div","","row");save.type="submit";line.append(save);$("form").append(line,done);
+$("form").oninput=()=>done.textContent="Noch nicht gespeichert.";
+$("form").onsubmit=async e=>{e.preventDefault();FIELDS.forEach(([k])=>data[k]=$("f-"+k).value.trim());renderNow();
+ try{if(!db)throw 0;await run("data","readwrite",s=>s.put(data,"profil"));done.textContent="Gespeichert."}catch(x){done.textContent="Nicht dauerhaft gespeichert."}};
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>document.querySelectorAll("nav button").forEach(o=>{o.setAttribute("aria-selected",o===b);$(o.dataset.tab).hidden=o!==b}));
+const b64=b=>new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result.split(",")[1]||"");r.readAsDataURL(new Blob([b]))});
+$("exp").onclick=async()=>{const out=[];for(const d of docs)out.push({...d,buf:await b64(d.buf)});
+ const a=el("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({app:"notfallmappe",data,docs:out})],{type:"application/json"}));a.download="Notfallmappe Sicherung.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)};
+$("imp").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+ try{const j=JSON.parse(await f.text());if(j.app!=="notfallmappe"||!db)throw 0;
+  if(!confirm("Sicherung laden? Die eingetragenen Daten werden ersetzt."))return;
+  for(const d of j.docs){d.buf=Uint8Array.from(atob(d.buf),c=>c.charCodeAt(0)).buffer;await run("docs","readwrite",s=>s.put(d))}
+  await run("data","readwrite",s=>s.put(j.data,"profil"));location.reload()}
+ catch(x){say("Die Sicherung konnte nicht geladen werden.")}};
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>$("off").textContent="✓ Offline bereit").catch(()=>$("off").textContent="Offline-Modus nicht verfügbar");
+$("cam").onchange=e=>add(e.target);$("file").onchange=e=>add(e.target);
+
+(async()=>{render();
+ try{db=await open();data=await run("data","readonly",s=>s.get("profil"))||{};docs=await run("docs","readonly",s=>s.getAll());
+  FIELDS.forEach(([k])=>$("f-"+k).value=data[k]||"");render();
+  navigator.storage?.persist?.().catch(()=>{})}
+ catch(e){db=null;say("Speichern ist hier nicht möglich. Die Einträge gehen beim Schließen verloren.")}
+})();
+</script>
+</body>
+</html>
