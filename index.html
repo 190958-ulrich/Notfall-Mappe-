@@ -43,6 +43,13 @@ dialog{width:min(96vw,44rem);max-height:92vh;background:var(--card);color:var(--
 <button data-tab="docs" aria-selected="false">Dokumente</button>
 </nav>
 <section id="now"></section>
+<div class="card form" id="qrbox"><h2>Notfall-QR</h2>
+<p class="mut">Enthält Name, Geburtsdatum, Blutgruppe, Allergien, Medikamente, Implantate, MRT-Hinweise und Notfallkontakte. Jeder, der den Code scannt, kann das lesen.</p>
+<button id="qrgo" class="primary">Notfall-QR erstellen</button>
+<p id="qrmsg" role="status"></p>
+<img id="qrimg" alt="Notfall-QR-Code" hidden style="width:100%;max-width:22rem">
+<p id="qrtext" class="mut" style="white-space:pre-line"></p>
+<button id="qrsave" hidden>QR-Code als Bild speichern</button></div>
 <section id="data" hidden><form id="form" class="card form"></form></section>
 <section id="docs" hidden>
 <div class="card form">
@@ -65,6 +72,7 @@ dialog{width:min(96vw,44rem);max-height:92vh;background:var(--card);color:var(--
 <dialog id="view"></dialog>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const FIELDS=[["name","Name"],["geb","Geburtsdatum"],["blut","Blutgruppe (nur laut Ausweis)"],["all","Allergien und Unverträglichkeiten",1],["med","Medikamente und Dosierung",1],["blutv","Blutverdünner (Name, Zielwert)"],["klappe","Herzklappe (Art, Position, Datum, Klinik)",1],["huefte","Hüftprothese (Seite, Datum, Klinik)",1],["knie","Knieprothese (Seite, Datum, Klinik)",1],["impl","Weitere Implantate (Schrittmacher, Defi, Stent …)",1],["mrt","MRT-Hinweise laut Implantatpass"],["diag","Erkrankungen und Operationen",1],["kontakt","Notfallkontakte (Name, Telefon)",1],["arzt","Hausarzt und Fachärzte",1],["kasse","Krankenkasse"],["verf","Patientenverfügung / Vorsorgevollmacht (wo, bei wem)",1],["organ","Organspende"]];
@@ -128,7 +136,7 @@ const save=el("button","Speichern","primary"),done=el("p","","mut"),line=el("div
 $("form").oninput=()=>done.textContent="Noch nicht gespeichert.";
 $("form").onsubmit=async e=>{e.preventDefault();FIELDS.forEach(([k])=>data[k]=$("f-"+k).value.trim());renderNow();
  try{if(!db)throw 0;await run("data","readwrite",s=>s.put(data,"profil"));done.textContent="Gespeichert."}catch(x){done.textContent="Nicht dauerhaft gespeichert."}};
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>document.querySelectorAll("nav button").forEach(o=>{o.setAttribute("aria-selected",o===b);$(o.dataset.tab).hidden=o!==b}));
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>document.querySelectorAll("nav button").forEach(o=>{o.setAttribute("aria-selected",o===b);$(o.dataset.tab).hidden=o!==b;$("qrbox").hidden=b.dataset.tab!=="now"}));
 const b64=b=>new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result.split(",")[1]||"");r.readAsDataURL(new Blob([b]))});
 $("exp").onclick=async()=>{const out=[];for(const d of docs)out.push({...d,buf:await b64(d.buf)});
  const a=el("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({app:"notfallmappe",data,docs:out})],{type:"application/json"}));a.download="Notfallmappe Sicherung.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)};
@@ -139,6 +147,22 @@ $("imp").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)re
   await run("data","readwrite",s=>s.put(j.data,"profil"));location.reload()}
  catch(x){say("Die Sicherung konnte nicht geladen werden.")}};
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>$("off").textContent="✓ Offline bereit").catch(()=>$("off").textContent="Offline-Modus nicht verfügbar");
+const QRF={name:"Name",geb:"Geb.",blut:"Blutgruppe",all:"Allergien",blutv:"Blutverdünner",med:"Medikamente",klappe:"Herzklappe",huefte:"Hüftprothese",knie:"Knieprothese",impl:"Implantate",mrt:"MRT",kontakt:"Notfallkontakt"};
+function qrReset(){$("qrimg").hidden=$("qrsave").hidden=true;$("qrtext").textContent=$("qrmsg").textContent=""}
+$("qrgo").onclick=()=>{qrReset();
+ const lines=Object.entries(QRF).filter(([k])=>data[k]).map(([k,l])=>l+": "+data[k]);
+ if(!lines.length){$("qrmsg").textContent="Bitte zuerst unter „Meine Daten“ etwas eintragen und speichern.";return}
+ const text="NOTFALLINFO\n"+lines.join("\n");
+ try{const u=qrcode.stringToBytesFuncs["UTF-8"];if(u)qrcode.stringToBytes=u;
+  const q=qrcode(0,"M");q.addData(text,"Byte");q.make();
+  const n=q.getModuleCount(),z=10,c=el("canvas");c.width=c.height=(n+8)*z;
+  const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.fillStyle="#000";
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))g.fillRect((x+4)*z,(y+4)*z,z,z);
+  $("qrimg").src=c.toDataURL("image/png");$("qrimg").hidden=$("qrsave").hidden=false;$("qrtext").textContent=text;
+  $("qrmsg").textContent=text.length>500?"Viel Text: Der Code ist fein. Kürze die Angaben oder drucke ihn größer und teste ihn.":"Bitte mit einem anderen Handy scannen und prüfen."}
+ catch(e){$("qrmsg").textContent="Der Code konnte nicht erstellt werden. Vielleicht ist der Text zu lang oder die App noch nicht vollständig geladen."}};
+$("qrsave").onclick=()=>{const a=el("a");a.href=$("qrimg").src;a.download="Notfall-QR.png";a.click()};
+$("form").addEventListener("input",qrReset);
 $("cam").onchange=e=>add(e.target);$("file").onchange=e=>add(e.target);
 
 (async()=>{render();
