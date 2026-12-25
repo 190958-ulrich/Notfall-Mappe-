@@ -155,9 +155,9 @@ $("qrgo").onclick=()=>{qrReset();
  const text="NOTFALLINFO\n"+lines.join("\n");
  try{const u=qrcode.stringToBytesFuncs["UTF-8"];if(u)qrcode.stringToBytes=u;
   const q=qrcode(0,"M");q.addData(text,"Byte");q.make();
-  const n=q.getModuleCount(),z=10,c=el("canvas");c.width=c.height=(n+8)*z;
-  const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.fillStyle="#000";
-  for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))g.fillRect((x+4)*z,(y+4)*z,z,z);
+  const n=q.getModuleCount(),z=10,c=el("canvas"),h=60;c.width=(n+8)*z;c.height=c.width+h;
+  const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.fillStyle="#b3141c";g.font="bold 48px sans-serif";g.textAlign="center";g.textBaseline="middle";g.fillText("NOTFALL",c.width/2,h/2+8);g.fillStyle="#000";
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))g.fillRect((x+4)*z,(y+4)*z+h,z,z);
   $("qrimg").src=c.toDataURL("image/png");$("qrimg").hidden=$("qrsave").hidden=false;$("qrtext").textContent=text;
   $("qrmsg").textContent=text.length>500?"Viel Text: Der Code ist fein. Kürze die Angaben oder drucke ihn größer und teste ihn.":"Bitte mit einem anderen Handy scannen und prüfen."}
  catch(e){$("qrmsg").textContent="Der Code konnte nicht erstellt werden. Vielleicht ist der Text zu lang oder die App noch nicht vollständig geladen."}};
